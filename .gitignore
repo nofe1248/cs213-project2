@@ -1,0 +1,9 @@
+/.venv
+/__pycache__
+/report/_minted
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.synctex.gz

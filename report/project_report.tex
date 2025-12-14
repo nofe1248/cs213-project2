@@ -1,0 +1,271 @@
+\documentclass[14pt,a4paper]{article}
+\usepackage[top=2cm, bottom=2cm, left=3.5cm, right=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,gensymb,amsthm} 
+\usepackage{graphicx}           
+\usepackage[colorlinks=true]{hyperref} 
+\usepackage[affil-it]{authblk}
+\usepackage{minted}
+\usepackage{booktabs}          
+\usepackage{multirow}      
+\usepackage{caption}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{siunitx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{diagbox}
+
+\definecolor{LightGray}{gray}{0.9}
+\usemintedstyle{vs}
+
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{LightGray},   
+    breakatwhitespace=false,     
+    basicstyle=\ttfamily\footnotesize,    
+    breaklines=true,                 
+    captionpos=b,                    
+    keepspaces=true,
+    showspaces=false,                
+    showstringspaces=false,
+    showtabs=false
+}
+\lstset{style=mystyle}
+
+\title{CS213 Project 2 Report}        
+\author{Zhige Chen}
+\affil{Department of Computer Science and Engineering, Southern University of Science and Technology, China}
+\date{\today}
+
+\begin{document}
+    \maketitle
+    \tableofcontents
+    
+    \section{Task 1: Database Enhancement}
+    \subsection{High-Level Overview}
+    We use a Python program to import recent movies from \textbf{The Movie Database} (or TMDB for short, see \hyperlink{https://www.themoviedb.org/}{their official website}) and insert them into the database \texttt{filmdb}. 
+    
+    A high-level overview of the whole program:
+    \begin{itemize}
+        \item Use TMDB API to enumerate movies in a data range.
+        \item For each TMDB movie, fetch the full details, then compute the normalized title. Compare the normalized movie information with existing data to deduplication, and insert the movie.
+        \item Fetch alternative titles of the movie and insert into \texttt{alt\_titles} table.
+        \item Fetch all credits and per-person details, compute normalized names, then insert into the \texttt{people} and \texttt{credits} tables.
+        \item Commit the modification per movie.
+    \end{itemize}
+    
+    The relevant source code can be found at the GitHub repository \hyperlink{https://github.com/nofe1248/cs213-project2}{nofe1248/cs213-project2}.
+    
+    \subsection{Environment and Packages}
+    
+    The following Python packages are used:
+    \begin{itemize}
+        \item \texttt{opencc}: Transformation from traditional Chinese to simplified Chinese.
+        \item \texttt{pypinyin}, \texttt{pycantonese}, \texttt{pykakasi}, \texttt{hangul\_romanize}: Transliteration/Romanization for Chinese, Cantonese, Japanese, and Korean.
+        \item \texttt{unidecode}: Latin equivalent for non-Latin languages, e.g. Cyrillic and Arabic.
+        \item \texttt{pycountry}, \texttt{pycountry\_convert}: Handle the country codes.
+    \end{itemize}
+    
+    \subsection{Command-Line Interface}
+    
+    Main command line options:
+    \begin{itemize}
+        \item \texttt{--api-key}: TMDB API key, the program will try to look for environmental variable \texttt{TMDB\_API\_KEY} if this option is not set.
+        \item \texttt{--start-year} (default \texttt{2019}): lower bound for discovered movie release year.
+        \item \texttt{--language} (default \texttt{en-US}): TMDB localization for details endpoints.
+        \item \texttt{--region}: TMDB region filter for discovery.
+        \item \texttt{--max-pages}: optional limit on how many TMDB discover pages to process.
+        \item \texttt{--min-runtime}: optional runtime lower bound.
+        \item \texttt{--max-cast}/\texttt{--max-directors}: caps for how many people to credit per movie.
+        \item \texttt{--max-inserted}: Maximum number of movies to insert.
+        \item \texttt{--debug}: enables verbose logging and rolls back at end.
+    \end{itemize}
+    Options for database connection:
+    \begin{itemize}
+        \item \texttt{--db-host} (default \texttt{localhost}): Host address of the database system.
+        \item \texttt{--db-port} (default \texttt{5432}): Port of the database system.
+        \item \texttt{--db-name} (default \texttt{filmdb}): Name of the target database.
+        \item \texttt{--db-user} (default \texttt{postgres}): User name for the database system.
+        \item \texttt{--db-password} (default \texttt{postgres}): Password for the database system.
+    \end{itemize}
+    
+    \subsection{TMDB Client Implementation}
+    \begin{figure}[H]
+        \centering
+        \inputminted[bgcolor=LightGray,breaklines,breakafter=d]{python}{./tmdb_client.py}
+        \caption{Implementation of TMDB Client}
+    \end{figure}
+    
+    The class \texttt{TMDBClient} wraps a \texttt{requests.Session} and implements a \texttt{get(path, params)} method for data retrieving:
+    \begin{itemize}
+        \item The method handles TMDB API rate limit/throttling by
+        \begin{itemize}
+            \item \texttt{429 Too Many Requests}: sleeps using \texttt{Retry-After} if provided, otherwise use an exponential backoff with jitter.
+            \item \texttt{5xx}: exponential backoff with jitter.
+            \item If a non-OK status is received, raise an exception.
+        \end{itemize}
+    \end{itemize}
+    
+    \subsection{Movie Discovery}    
+    \begin{figure}[H]
+        \centering
+        \inputminted[bgcolor=LightGray,breaklines,breakafter=d]{python}{./discover.py}
+        \caption{Implementation for Movie Discovery}
+    \end{figure}
+    
+    The \texttt{discover\_movies} functions calls \texttt{/discover/movie} with
+    \begin{itemize}
+        \item \texttt{primary\_release\_date.gte = start\_year-01-01}.
+        \item \texttt{primary\_release\_date.lte = today’s date}.
+        \item \texttt{sort\_by = primary\_release\_date.asc}.
+        \item \texttt{include\_adult=false, include\_video=false}.
+        \item Optional \texttt{with\_runtime.gte} and \texttt{region}.
+    \end{itemize}
+    and yields the raw results. The discovery will keep running until
+    \begin{itemize}
+        \item There is no more results.
+        \item Page hits \texttt{max\_pages}.
+        \item The number of inserted movies hits \texttt{max\_inserted}.
+    \end{itemize}
+    
+    \subsection{Text Normalization and Transliteration}
+    
+    The most subtle and complicated part is the text normalization and transliteration. The program goes beyond simple ASCII folding and attempts language-aware transliteration for CJK scripts. This can greatly improve the consistency and searchability of the titles and names.
+    
+    \subsubsection{Script Detection Helpers}    
+    \begin{figure}[H]
+        \centering
+        \inputminted[bgcolor=LightGray,breaklines,breakafter=d]{python}{./cjk_detection.py}
+        \caption{CJK Script Detection Helpers}
+    \end{figure}
+    Regular expressions are used to detection the presence of CJK characters in the text:
+    \begin{itemize}
+        \item \texttt{\_has\_cjk}: broad CJK block detection.
+        \item \texttt{\_has\_kana}: Japanese hiragana/katagana detection.
+        \item \texttt{\_has\_hangul}: Korean hangul detection.
+    \end{itemize}
+    
+    \subsubsection{Transliteration}
+    The transliteration algorithm first detection whether the text contains hiragana/katagana/hangul or comes from Japan/Korea, then do the romanization based on the detection result:
+    \begin{figure}[H]
+        \centering
+        \inputminted[bgcolor=LightGray,breaklines,breakafter=d]{python}{./romanize_jp.py}
+        \caption{Romanization for Japanese Using \texttt{pykakzasi}}
+    \end{figure}
+    
+    \begin{figure}[H]
+        \centering
+        \inputminted[bgcolor=LightGray,breaklines,breakafter=d]{python}{./romanize_kr.py}
+        \caption{Romanization for Korean Using \texttt{hangul\_romanize}}
+    \end{figure}
+    
+    If neither of the above cases apply, then the algorithm will test whether the text is both non-CJK and non-Latin, if so, the algorithm will compute the ASCII folding for the text:
+    
+    \begin{figure}[H]
+        \centering
+        \inputminted[bgcolor=LightGray,breaklines,breakafter=d]{python}{./transliterate.py}
+        \caption{Main Algorithm for Text Normalization}
+    \end{figure}
+    
+    Then for the Chinese transliteration:
+    \begin{itemize}
+        \item First convert traditional Chinese to simplified Chinese.
+        \item If the text is from Hong Kong, attempts transliteration through Cantonese Jyutping, and converts final tone digits to superscripts to align with existing data in the database.
+        \item Otherwise use Mandarin pinyin with tone marks for transliteration.
+    \end{itemize}
+    
+    \begin{figure}[H]
+        \centering
+        \inputminted[bgcolor=LightGray,breaklines,breakafter=d]{python}{./simplify.py}
+        \caption{Chinese Simplification Using \texttt{opencc}}
+    \end{figure}       
+    
+    \subsubsection{Text Deduplication}    
+    \begin{figure}[H]
+        \centering
+        \inputminted[bgcolor=LightGray,breaklines,breakafter=d]{python}{./canonical.py}
+        \caption{Text Canonicalization for Deduplication}
+    \end{figure}     
+    To deduplicate texts, we use a canonicalize algorithm to compute a key:
+    \begin{itemize}
+        \item Japanese/Hangul: romanize first
+        \item CJK: convert to simplified
+        \item Then do ASCII folding, convert to lowercase, and then strip everything but a–z0–9        
+    \end{itemize}
+    The output is then a tight alphanumeric key used for deduplication.
+    
+    The deduplication is done by loading movies released $\ge\texttt{start\_year}$ and all people rows then compare the new information to them:
+    
+    \begin{figure}[H]
+        \centering
+        \inputminted[bgcolor=LightGray,breaklines,breakafter=d]{python}{./load_existing.py}
+        \caption{Load Existing Data}
+    \end{figure}     
+    
+    \subsubsection{Person Name Parsing}
+    \begin{figure}[H]
+        \centering
+        \inputminted[bgcolor=LightGray,breaklines,breakafter=d]{python}{./person_name.py}
+        \caption{Name Splitting Algorithm}
+    \end{figure}     
+    
+    \texttt{split\_person\_name(raw\_name, ...)} is heuristic-based algorithm for person name splitting:
+    \begin{itemize}
+        \item Japanese: if spaces exist, treats last token as surname, otherwise stores the whole romanized string as surname (first name becomes \texttt{None}).
+        \item Hangul without spaces: avoids Chinese heuristics and stores romanized text as surname.
+        \item CJK without spaces: assumes Chinese-style order, i.e., surname is first character, given name is remainder.
+        \item Otherwise (space-separated): Use the last token as the surname, and the rest as the first name.
+        \item Single token: stored as surname.
+    \end{itemize}
+    
+    \subsection{Country Code Resolution}    
+    Since the country codes stored in the \texttt{countries} table are not ISO 3166-1 conformant (for example, Spain's country code is "sp" in the database instead of "es"), extra care needs to be taken to handle these country codes:
+    
+    \begin{figure}[H]
+        \centering
+        \inputminted[bgcolor=LightGray,breaklines,breakafter=d]{python}{./country.py}
+        \caption{Find the Country Code Used In the Database}
+    \end{figure}    
+    
+    We mitigate this by
+    \begin{itemize}
+        \item First attempts to find by case-insensitive \texttt{country\_name} equality, then by code equality.
+        \item If missing, inserts a new row into the \texttt{countries} table.
+    \end{itemize}
+    
+    \subsection{Result}
+    
+    Since the latest movie in the original \texttt{filmdb.sql} was released in 2019, the movies added are started from 2019. Also, a test run for movies that released in 2019 reveals a issue: the number of movies on TMDB is massive. So in order to keep the total running time relatively short, additional filters is applied:
+    \begin{itemize}
+        \item The runtime of added movies must be at least 90 minutes (for 2020-2025).
+        \item The maximum number of added movies for each year is 1000 (for 2020-2025).
+    \end{itemize}
+    Number of added movies:
+    \begin{itemize}
+        \item 2019: 3002 movies
+        \item 2020: 1000 movies
+        \item 2021: 1000 movies
+        \item 2022: 1000 movies
+        \item 2023: 1000 movies
+        \item 2024: 1000 movies
+        \item 2025: 1000 movies
+    \end{itemize}
+    And there are in total 51860 person and 69880 credits information added.
+    
+    Comparison of the table sizes before/after addition:
+    \begin{table}[H]
+        \centering
+        \begin{tabular}{c|cc}
+            \toprule
+            Table Name & Size Before Addition & Size After Addition\\
+            \midrule
+            \texttt{alt\_titles} & 232\unit{kB} & 848\unit{kB}\\
+            \texttt{credits} & 2064\unit{kB} & 5408\unit{kB}\\
+            \texttt{movies} & 608\unit{kB} & 1192\unit{kB}\\
+            \texttt{people} & 992\unit{kB} & 4128\unit{kB}\\
+        \end{tabular}
+    \end{table}
+    
+    \section{Task 2: Lecture Notes Review}
+    
+    \section{Task 3: Course Content Proposal}
+\end{document}
