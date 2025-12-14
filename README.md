@@ -39,6 +39,6 @@ python .\tmdb_client.py --start-year 2019 --max-pages 5 --max-cast 10 --max-dire
 - Port: `5432`
 - DB: `filmdb`
 - User: `postgres`
-- Password: `12345678`
+- Password: `postgres`
 
 Override with `--db-host`, `--db-port`, `--db-name`, `--db-user`, `--db-password`.

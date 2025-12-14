@@ -266,6 +266,157 @@
     \end{table}
     
     \section{Task 2: Lecture Notes Review}
+    \subsection{Proposed Updates}
+    \subsubsection{Chapter 1}
+    \begin{itemize}
+        \item Slide 16: Add a 2020s section covering 
+        \begin{itemize}
+            \item Vector databases (for LLMs)
+            \item Cloud-native databases
+            \item Autonomous databases
+        \end{itemize}
+        \item Update the references since MapReduce is considered legacy in favor of Spark/Flink.
+        \item Introduce openGauss as a representative of modern AI-Native databases. Mention its focus on high concurrency and intelligence and contrast it with standard PostgreSQL: openGauss's thread-based architecture vs. PostgreSQL's process-based architecture.
+    \end{itemize}
+    
+    \subsubsection{Chapter 2}
+    \begin{itemize}
+        \item Slide 17: Explain that now SQL is a standard and briefly mention the newer standards, e.g. SQL:2016 and SQL:2023.
+        \item Slide 28: Explicitly state that \texttt{varchar} is standard and \texttt{varchar2} is Oracle-specific. And \texttt{text} is preferred in modern PostgreSQL/openGauss over \texttt{clob} for large text. Also, some newer datatypes like \texttt{boolean}, \texttt{array}, \texttt{json} could be added.
+    \end{itemize}
+    
+    \subsubsection{Chapter 3}
+    \begin{itemize}
+        \item Slide 30-34: Promote the ISO 8601 standard (the \texttt{YYYY-MM-DD} format) as the mandatory format for database interaction.
+        \item Slide 45+: Introduce \texttt{coalesce} function earlier since it is considered as the best practice for handling \texttt{null}.
+        \item Introduce the regular expressions extension (\texttt{~} operator and \texttt{similar to}) in PostgreSQL/openGauss, etc. Add the following example:
+    \end{itemize}
+    \begin{minted}[bgcolor=LightGray,breaklines,breakafter=d]{postgresql}
+-- Standard SQL
+SELECT * FROM students WHERE name LIKE 'A%';
+
+-- PostgreSQL/openGauss Regex (More powerful)
+SELECT * FROM students WHERE name ~ '^[ABC]';
+    \end{minted}
+    
+    \subsubsection{Chapter 4}
+    \begin{itemize}
+        \item Introduce the standard SQL features for advanced aggregation \texttt{grouping sets}, \texttt{rollup}, and \texttt{cube}.
+        \item Introduce the HyperLogLog extension in openGauss which support extremely fast and approximate distinct counting.
+    \end{itemize}
+    
+    \subsubsection{Chapter 5}
+    \begin{itemize}
+        \item Since the chapter relies heavily on subqueries in the \texttt{from} clause, it is a perfect place for introducing the common table expressions using the \texttt{with} clause.
+        \item Refactor the example on slide 29 as follows:        
+    \end{itemize}
+    \begin{minted}[bgcolor=LightGray,breaklines,breakafter=d]{postgresql}
+WITH british_movies AS (
+    SELECT movieid, title, year_released
+    FROM movies WHERE country = 'gb'
+),
+directors AS (
+    SELECT movieid, peopleid
+    FROM credits WHERE credited_as = 'D'
+)
+SELECT m.title, p.surname
+    FROM british_movies m
+        LEFT JOIN directors d ON m.movieid = d.movieid
+        LEFT JOIN people p ON d.peopleid = p.peopleid;
+    \end{minted}
+    
+    \subsubsection{Chapter 6}
+    \begin{itemize}
+        \item Slide 22: The standard SQL uses \texttt{offset x rows fetch next y rows only}. Teach the standard syntax first, then with the non-standard \texttt{limit}/\texttt{offset}.
+        \item Add \text{lead()} and \texttt{lag()} for time-series analysis purposes. And add the following example:
+    \end{itemize}
+    \begin{minted}[bgcolor=LightGray,breaklines,breakafter=d]{postgresql}
+SELECT year, sales,
+    LAG(sales) OVER (ORDER BY year) as previous_year_sales
+FROM yearly_sales;
+    \end{minted}
+    
+    \subsubsection{Chapter 7}
+    \begin{itemize}
+        \item Slide 16: Introduce modern inverted index support in SQL, e.g. GIN indexes in PostgreSQL/openGauss.
+    \end{itemize}
+    
+    \subsubsection{Chapter 8}
+    \begin{itemize}
+        \item Slide 27: introduce \texttt{insert ... on conflict} (called the "upsert") since this is the standard method for handling modifications of the form "insert if new, update if exists" in PostgreSQL/openGauss. See the following example.
+        \item Add slides on JSON manipulation in SQL.
+    \end{itemize}
+    \begin{minted}[bgcolor=LightGray,breaklines,breakafter=d]{postgresql}
+INSERT INTO movie_stats (movie_id, views) VALUES (1, 1)
+    ON CONFLICT (movie_id)
+DO UPDATE SET views = movie_stats.views + 1;
+    \end{minted}    
+    
+    \subsubsection{Chapter 9}
+    \begin{itemize}
+        \item Slide 3: The slide says "PostgreSQL only knows about functions", but modern PostgreSQL do support \texttt{create procedure}.
+        \item Introduce the critical difference between functions and procedures: a \texttt{function} cannot manage transactions, but a \texttt{procedure} can.
+        \item Add warning about the performance impact of \texttt{for each row} triggers on bulk inserts.
+        \item Mention openGauss's "Ledger Database" feature in the context of auditing. And show how this feature provide tamper-proof history.
+    \end{itemize}
+    
+    \subsubsection{Chapter 10}
+    \begin{itemize}
+        \item Slide 6: Update to include PCIe 5.0 to reflect modern hardware capabilities.
+        \item Slide 22: Add a mention of NVDIMM or Persistent Memory (PMEM) technologies.        
+        \item Add a comparison between the traditional Append-only storages (Astore) and the Unified storage (Ustore) used by openGauss.
+    \end{itemize}
+    
+    \subsubsection{Chapter 11}
+    \begin{itemize}
+        \item Slide 12: Mention that modern optimizers are able to perform very aggresive optimizations on predicate pushdown.
+        \item Slide 35: Mention that the materialized views as a modern solution to the performance issue of complex views.
+    \end{itemize}
+    
+    \subsubsection{Chapter 12}
+    \begin{itemize}
+        \item Slide 30: It is more accurate to say that MySQL treats databases as schemas, whereas PostgreSQL/openGauss clearly separates databases (cannot easily cross-query) and schemas ("namespaces" in database).
+        \item Add openGauss specific catalogs, e.g. \texttt{GS\_MATVIEW}.
+    \end{itemize}
+    
+    \subsubsection{Chapter 13}
+    \begin{itemize}
+        \item Slide 16: "High end magnetic disk: tS = 4 msec" is outdated. Modern SSDs can reach latency in microseconds and throughputs of 14-15 GB per second. And the seek time concept is largely unsuitable for SSDs, use IOPS here instead.
+        \item Slide 36: The CPU specs for caches are outdated, modern server CPUs can have much larger caches.
+        \item Introduce Sharding as the modern standard for web-scale apps. openGauss uses ShardingSphere for this.
+        \item Introduce AI-based optimizers, for example the DB4AI engine in openGauss.
+    \end{itemize}
     
     \section{Task 3: Course Content Proposal}
+    \subsection{New Module: Graph Data in SQL}
+    \textbf{Justification}: SQL:2023 introduced the Property Graph Queries (SQL/PGQ), which standardizes graph query capabilities in relational databases.
+    \begin{itemize}
+        \item Key Concepts:
+        \begin{itemize}
+            \item Nodes, Edges, and Properties.
+            \item Recursive CTEs (Common Table Expressions) vs. Native Graph Traversal.
+            \item The SQL:2023 \texttt{match} clause and recursive joins.
+        \end{itemize}
+        \item Learning Objectives:
+        \begin{itemize}
+            \item Model highly connected graph-based data (e.g., social graphs) efficiently.
+            \item Compare performance of recursive SQL with graph algorithms.
+        \end{itemize}
+    \end{itemize}
+    
+    \subsection{New Module: Distributed SQL and Cloud-Native Architecture}
+    \textbf{Justification}: There is a significant trend to move from monolithic servers to "Separation of Compute and Storage" (e.g., Aurora, TiDB, CockroachDB, openGauss 3-tier pooling) to build more scalable systems.
+    \begin{itemize}
+        \item Key Concepts:
+        \begin{itemize}
+            \item Sharding and Partitioning.
+            \item Separation of compute and storage and the "log is the database" philosophy.
+            \item CAP Theorem in practice (Consistency vs. Availability).
+        \end{itemize}        
+        \item Learning Objectives:
+        \begin{itemize}
+            \item Explain how modern DBs achieve 99.999\% availability.
+            \item Understand the trade-offs between strong consistency and eventual consistency.
+        \end{itemize}   
+    \end{itemize}
 \end{document}
